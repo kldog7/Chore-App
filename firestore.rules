@@ -1,0 +1,444 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened helper primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidJoinCode(code) {
+      return code is string && code.matches('^[A-HJ-NP-Z2-9]{8}$');
+    }
+
+    function isValidEmailKey(email) {
+      return email is string && email.size() >= 5 && email.size() <= 120 && email == email.lower() && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string;
+    }
+
+    function isOwnerEmail(emailId) {
+      return hasVerifiedEmail() && request.auth.token.email.lower() == emailId;
+    }
+
+    function isInvitedByEmail(data) {
+      return hasVerifiedEmail() &&
+        data.invitedEmail is string &&
+        data.invitedEmail.size() > 0 &&
+        request.auth.token.email.lower() == data.invitedEmail;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isHouseholdMemberData(data) {
+      return isSignedIn() &&
+        data != null &&
+        data.memberUids is list &&
+        request.auth.uid in data.memberUids;
+    }
+
+    function isMemberOfHousehold(householdId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/households/$(householdId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/households/$(householdId)).data.memberUids;
+    }
+
+    function isMemberOfHouseholdAfter(householdId) {
+      return isSignedIn() &&
+        existsAfter(/databases/$(database)/documents/households/$(householdId)) &&
+        request.auth.uid in getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberUids;
+    }
+
+    function isValidPartnerId(val) {
+      return val is string && val in ['A', 'B'];
+    }
+
+    function isValidWinnerId(val) {
+      return val is string && val in ['A', 'B', 'TIE'];
+    }
+
+    function isValidCategory(val) {
+      return val is string && val in ['CLEANING', 'KITCHEN', 'LAUNDRY', 'PETS', 'YARD', 'MAINTENANCE', 'ERRANDS'];
+    }
+
+    function isValidThemeMode(val) {
+      return val is string && val in ['SYSTEM', 'LIGHT', 'DARK'];
+    }
+
+    // Schema validator: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.email is string && data.email.size() <= 120 &&
+        data.householdId is string && isValidId(data.householdId) &&
+        isValidPartnerId(data.partnerSlot) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Schema validator: Household
+    function isValidHousehold(data) {
+      return data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 2 &&
+        data.ownerUid in data.memberUids &&
+        data.memberEmails is list && data.memberEmails.size() <= 2 &&
+        data.invitedEmail is string && data.invitedEmail.size() <= 120 &&
+        (data.invitedEmail == '' || isValidEmailKey(data.invitedEmail)) &&
+        data.joinCode is string && isValidJoinCode(data.joinCode) &&
+        (!('lastJoinCode' in data) || (data.lastJoinCode is string && data.lastJoinCode.size() <= 16)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Schema validator: Household AppSettings
+    function isValidAppSettings(data, householdId) {
+      return data.householdId is string && data.householdId == householdId &&
+        data.partnerAName is string && data.partnerAName.size() >= 1 && data.partnerAName.size() <= 30 &&
+        data.partnerBName is string && data.partnerBName.size() >= 1 && data.partnerBName.size() <= 30 &&
+        isValidPartnerId(data.activePartnerId) &&
+        isValidThemeMode(data.themeMode) &&
+        data.resetDayOfWeek is int && data.resetDayOfWeek >= 1 && data.resetDayOfWeek <= 7 &&
+        data.resetHour is int && data.resetHour >= 0 && data.resetHour <= 23 &&
+        data.resetMinute is int && data.resetMinute >= 0 && data.resetMinute <= 59 &&
+        data.weeklyReward is string && data.weeklyReward.size() <= 120 &&
+        data.currentWeekStartMillis is int && data.currentWeekStartMillis > 0 &&
+        data.currentWeekNumber is int && data.currentWeekNumber >= 1 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Schema validator: Household Chore
+    function isValidChore(data, householdId) {
+      return data.householdId is string && data.householdId == householdId &&
+        data.userId is string && isValidId(data.userId) &&
+        data.weekId is string && data.weekId.size() <= 128 &&
+        isValidPartnerId(data.partnerId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.rawInput is string && data.rawInput.size() <= 400 &&
+        isValidCategory(data.category) &&
+        data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 480 &&
+        data.effortScore is int && data.effortScore >= 1 && data.effortScore <= 100 &&
+        data.aiReasoning is string && data.aiReasoning.size() <= 300 &&
+        data.completedAtMillis is int && data.completedAtMillis > 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Schema validator: Household WeekSummary
+    function isValidWeekSummary(data, householdId) {
+      return data.householdId is string && data.householdId == householdId &&
+        data.userId is string && isValidId(data.userId) &&
+        data.weekNumber is int && data.weekNumber >= 1 &&
+        data.startMillis is int && data.startMillis > 0 &&
+        data.endMillis is int && data.endMillis > 0 &&
+        data.partnerAName is string && data.partnerAName.size() >= 1 && data.partnerAName.size() <= 30 &&
+        data.partnerBName is string && data.partnerBName.size() >= 1 && data.partnerBName.size() <= 30 &&
+        data.partnerAScore is int && data.partnerAScore >= 0 &&
+        data.partnerBScore is int && data.partnerBScore >= 0 &&
+        isValidWinnerId(data.winnerId) &&
+        data.rewardText is string && data.rewardText.size() <= 120 &&
+        data.totalChores is int && data.totalChores >= 0 &&
+        data.totalMinutes is int && data.totalMinutes >= 0 &&
+        (!('biggestChoreTitle' in data) || (data.biggestChoreTitle is string && data.biggestChoreTitle.size() <= 100)) &&
+        data.biggestChoreScore is int && data.biggestChoreScore >= 0 && data.biggestChoreScore <= 100 &&
+        (!('biggestChorePartnerId' in data) || (data.biggestChorePartnerId is string && data.biggestChorePartnerId.size() <= 10)) &&
+        (!('biggestChoreCategory' in data) || (data.biggestChoreCategory is string && data.biggestChoreCategory.size() <= 30)) &&
+        data.biggestChoreDuration is int && data.biggestChoreDuration >= 0 && data.biggestChoreDuration <= 480 &&
+        (!('biggestChoreReasoning' in data) || (data.biggestChoreReasoning is string && data.biggestChoreReasoning.size() <= 300)) &&
+        data.categoryBreakdowns is list && data.categoryBreakdowns.size() <= 7 &&
+        (data.categoryBreakdowns.size() == 0 || data.categoryBreakdowns[0] is map) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // 1. Private User Profile (links Google UID -> active householdId)
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        incoming().keys().hasAll(['userId', 'email', 'householdId', 'partnerSlot', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'householdId', 'partnerSlot', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'householdId', 'partnerSlot', 'updatedAt']);
+
+      allow delete: if isOwner(userId);
+    }
+
+    // Legacy solo collections retained read-only by owner for one-time migration
+    match /users/{userId}/settings/{settingsId} {
+      allow get: if isOwner(userId) && isValidId(settingsId);
+      allow list: if isOwner(userId);
+      allow write: if false;
+    }
+
+    match /users/{userId}/chores/{choreId} {
+      allow get: if isOwner(userId) && isValidId(choreId);
+      allow list: if isOwner(userId);
+      allow write: if false;
+    }
+
+    match /users/{userId}/week_summaries/{weekId} {
+      allow get: if isOwner(userId) && isValidId(weekId);
+      allow list: if isOwner(userId);
+      allow write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // 2. Exact-Lookup Join Codes (no listing / enumeration)
+    // ------------------------------------------------------------------
+    match /join_codes/{code} {
+      allow get: if isSignedIn() && isValidJoinCode(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidJoinCode(code) &&
+        incoming().keys().hasAll(['householdId', 'ownerUid', 'partnerAName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['householdId', 'ownerUid', 'partnerAName', 'createdAt', 'updatedAt']) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().householdId is string && isValidId(incoming().householdId) &&
+        incoming().partnerAName is string && incoming().partnerAName.size() >= 1 && incoming().partnerAName.size() <= 30 &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+        isValidJoinCode(code) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().householdId == existing().householdId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().partnerAName is string && incoming().partnerAName.size() >= 1 && incoming().partnerAName.size() <= 30 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow delete: if isSignedIn() &&
+        isValidJoinCode(code) &&
+        existing().ownerUid == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // 3. Exact-Lookup Gmail Invites (requires verified email claim)
+    // ------------------------------------------------------------------
+    match /email_invites/{emailId} {
+      allow get: if isSignedIn() && isValidEmailKey(emailId) && (
+        isOwnerEmail(emailId) ||
+        (resource != null && resource.data.ownerUid == request.auth.uid)
+      );
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidEmailKey(emailId) &&
+        incoming().keys().hasAll(['householdId', 'ownerUid', 'invitedEmail', 'partnerAName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['householdId', 'ownerUid', 'invitedEmail', 'partnerAName', 'createdAt', 'updatedAt']) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().invitedEmail == emailId &&
+        incoming().householdId is string && isValidId(incoming().householdId) &&
+        incoming().partnerAName is string && incoming().partnerAName.size() >= 1 && incoming().partnerAName.size() <= 30 &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+        isValidEmailKey(emailId) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().invitedEmail == emailId &&
+        incoming().householdId == existing().householdId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().partnerAName is string && incoming().partnerAName.size() >= 1 && incoming().partnerAName.size() <= 30 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow delete: if isSignedIn() &&
+        isValidEmailKey(emailId) &&
+        (existing().ownerUid == request.auth.uid || isOwnerEmail(emailId));
+    }
+
+    // ------------------------------------------------------------------
+    // 4. Shared Households (max 2 Google accounts per household)
+    // ------------------------------------------------------------------
+    match /households/{householdId} {
+      allow get: if isSignedIn() && isValidId(householdId) && (
+        resource == null ||
+        isHouseholdMemberData(resource.data) ||
+        isInvitedByEmail(resource.data)
+      );
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(householdId) &&
+        incoming().keys().hasAll(['ownerUid', 'memberUids', 'memberEmails', 'invitedEmail', 'joinCode', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerUid', 'memberUids', 'memberEmails', 'invitedEmail', 'joinCode', 'createdAt', 'updatedAt']) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().memberUids.size() == 1 &&
+        incoming().memberUids[0] == request.auth.uid &&
+        isValidHousehold(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(householdId) &&
+        isValidHousehold(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt && (
+          // Path A: Existing member updating invite/joinCode or leaving/removing partner
+          (
+            isHouseholdMemberData(existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['invitedEmail', 'joinCode', 'memberUids', 'memberEmails', 'updatedAt']) &&
+            (
+              // Unchanged membership (updating invite or join code)
+              incoming().memberUids == existing().memberUids ||
+              // Owner removing the second member
+              (existing().ownerUid == request.auth.uid && incoming().memberUids.size() == 1 && incoming().memberUids[0] == existing().ownerUid) ||
+              // Non-owner partner leaving household
+              (request.auth.uid != existing().ownerUid && incoming().memberUids.size() == 1 && incoming().memberUids[0] == existing().ownerUid)
+            )
+          ) ||
+          // Path B: Partner joining via verified Gmail invite OR matching joinCode
+          (
+            !(request.auth.uid in existing().memberUids) &&
+            existing().memberUids.size() == 1 &&
+            incoming().memberUids.size() == 2 &&
+            incoming().memberUids.hasAll(existing().memberUids) &&
+            request.auth.uid in incoming().memberUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberEmails', 'invitedEmail', 'lastJoinCode', 'updatedAt']) &&
+            (
+              isInvitedByEmail(existing()) ||
+              (
+                existing().joinCode is string &&
+                existing().joinCode.size() == 8 &&
+                'lastJoinCode' in incoming() &&
+                incoming().lastJoinCode == existing().joinCode
+              )
+            )
+          )
+        );
+
+      allow delete: if isSignedIn() &&
+        isValidId(householdId) &&
+        existing().ownerUid == request.auth.uid;
+
+      // Shared Household Settings (document ID: 'preferences')
+      match /settings/{settingsId} {
+        allow get: if isMemberOfHousehold(householdId) && isValidId(settingsId);
+        allow list: if isMemberOfHousehold(householdId);
+
+        allow create: if isMemberOfHouseholdAfter(householdId) &&
+          isValidId(settingsId) &&
+          incoming().keys().hasAll([
+            'householdId', 'partnerAName', 'partnerBName', 'activePartnerId', 'themeMode',
+            'resetDayOfWeek', 'resetHour', 'resetMinute', 'weeklyReward',
+            'currentWeekStartMillis', 'currentWeekNumber', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'householdId', 'partnerAName', 'partnerBName', 'activePartnerId', 'themeMode',
+            'resetDayOfWeek', 'resetHour', 'resetMinute', 'weeklyReward',
+            'currentWeekStartMillis', 'currentWeekNumber', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidAppSettings(incoming(), householdId);
+
+        allow update: if isMemberOfHouseholdAfter(householdId) &&
+          isValidId(settingsId) &&
+          isValidAppSettings(incoming(), householdId) &&
+          incoming().householdId == existing().householdId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'partnerAName', 'partnerBName', 'activePartnerId', 'themeMode',
+            'resetDayOfWeek', 'resetHour', 'resetMinute', 'weeklyReward',
+            'currentWeekStartMillis', 'currentWeekNumber', 'updatedAt'
+          ]);
+
+        allow delete: if isMemberOfHousehold(householdId) && isValidId(settingsId);
+      }
+
+      // Shared Household Chores
+      match /chores/{choreId} {
+        allow get: if isMemberOfHousehold(householdId) && isValidId(choreId);
+        allow list: if isMemberOfHousehold(householdId);
+
+        allow create: if isMemberOfHouseholdAfter(householdId) &&
+          isValidId(choreId) &&
+          incoming().keys().hasAll([
+            'householdId', 'userId', 'weekId', 'partnerId', 'title', 'rawInput', 'category',
+            'durationMinutes', 'effortScore', 'aiReasoning', 'completedAtMillis',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'householdId', 'userId', 'weekId', 'partnerId', 'title', 'rawInput', 'category',
+            'durationMinutes', 'effortScore', 'aiReasoning', 'completedAtMillis',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().userId == request.auth.uid &&
+          isValidChore(incoming(), householdId);
+
+        allow update: if isMemberOfHouseholdAfter(householdId) &&
+          isValidId(choreId) &&
+          isValidChore(incoming(), householdId) &&
+          incoming().householdId == existing().householdId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'weekId', 'partnerId', 'title', 'rawInput', 'category',
+            'durationMinutes', 'effortScore', 'aiReasoning', 'completedAtMillis',
+            'updatedAt'
+          ]);
+
+        allow delete: if isMemberOfHousehold(householdId) && isValidId(choreId);
+      }
+
+      // Shared Archived Weekly Summaries (immutable outcome records)
+      match /week_summaries/{weekId} {
+        allow get: if isMemberOfHousehold(householdId) && isValidId(weekId);
+        allow list: if isMemberOfHousehold(householdId);
+
+        allow create: if isMemberOfHouseholdAfter(householdId) &&
+          isValidId(weekId) &&
+          incoming().keys().hasAll([
+            'householdId', 'userId', 'weekNumber', 'startMillis', 'endMillis',
+            'partnerAName', 'partnerBName', 'partnerAScore', 'partnerBScore',
+            'winnerId', 'rewardText', 'totalChores', 'totalMinutes',
+            'biggestChoreScore', 'biggestChoreDuration', 'categoryBreakdowns',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'householdId', 'userId', 'weekNumber', 'startMillis', 'endMillis',
+            'partnerAName', 'partnerBName', 'partnerAScore', 'partnerBScore',
+            'winnerId', 'rewardText', 'totalChores', 'totalMinutes',
+            'biggestChoreTitle', 'biggestChoreScore', 'biggestChorePartnerId',
+            'biggestChoreCategory', 'biggestChoreDuration', 'biggestChoreReasoning',
+            'categoryBreakdowns', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().userId == request.auth.uid &&
+          isValidWeekSummary(incoming(), householdId);
+
+        allow update: if false;
+
+        allow delete: if isMemberOfHousehold(householdId) && isValidId(weekId);
+      }
+    }
+  }
+}

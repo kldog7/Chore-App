@@ -1,0 +1,6 @@
+{
+  "name": "ChoreDuel",
+  "description": "A lighthearted two-partner household chore tracker that scores effort with AI, tracks a live weekly tug-of-war leaderboard, and archives past winners and stats.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

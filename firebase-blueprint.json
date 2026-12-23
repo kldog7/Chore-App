@@ -1,0 +1,210 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account record linking a Google Auth UID to its active shared household and default partner slot.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owning Google Auth UID." },
+        "email": { "type": "string", "description": "Lowercase Google account email (0..120 chars)." },
+        "householdId": { "type": "string", "description": "Active household document ID." },
+        "partnerSlot": { "type": "string", "enum": ["A", "B"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "email", "householdId", "partnerSlot", "createdAt", "updatedAt"]
+    },
+    "Household": {
+      "title": "Household",
+      "description": "Shared household container for up to two Google accounts with join code and optional Gmail invite.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "Google Auth UID of the household creator." },
+        "memberUids": { "type": "array", "description": "Bounded list (1..2) of member Google Auth UIDs." },
+        "memberEmails": { "type": "array", "description": "Bounded list (0..2) of lowercase member Gmail addresses for display." },
+        "invitedEmail": { "type": "string", "description": "Optional lowercase Gmail invited to join (0..120 chars)." },
+        "joinCode": { "type": "string", "description": "Active 8-character unambiguous uppercase join code." },
+        "lastJoinCode": { "type": "string", "description": "Optional join code proof submitted when joining via code." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerUid", "memberUids", "memberEmails", "invitedEmail", "joinCode", "createdAt", "updatedAt"]
+    },
+    "JoinCode": {
+      "title": "JoinCode",
+      "description": "Exact-lookup mapping from an 8-character join code to a household ID (no list access).",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "description": "Target household document ID." },
+        "ownerUid": { "type": "string", "description": "Owner Google Auth UID." },
+        "partnerAName": { "type": "string", "description": "Display name shown on join preview (1..30 chars)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "ownerUid", "partnerAName", "createdAt", "updatedAt"]
+    },
+    "EmailInvite": {
+      "title": "EmailInvite",
+      "description": "Exact-lookup Gmail invite document keyed by lowercase email address (no list access).",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "description": "Target household document ID." },
+        "ownerUid": { "type": "string", "description": "Owner Google Auth UID." },
+        "invitedEmail": { "type": "string", "description": "Lowercase Gmail address matching document ID." },
+        "partnerAName": { "type": "string", "description": "Display name shown on invite card (1..30 chars)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "ownerUid", "invitedEmail", "partnerAName", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Shared household partner names, theme mode, weekly reset schedule, and custom winner reward.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "description": "Owning household ID." },
+        "partnerAName": { "type": "string", "description": "Display name for partner A (1..30 chars)." },
+        "partnerBName": { "type": "string", "description": "Display name for partner B (1..30 chars)." },
+        "activePartnerId": { "type": "string", "enum": ["A", "B"] },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "resetDayOfWeek": { "type": "integer", "description": "java.util.Calendar day constant 1..7." },
+        "resetHour": { "type": "integer", "description": "Hour of day 0..23." },
+        "resetMinute": { "type": "integer", "description": "Minute of hour 0..59." },
+        "weeklyReward": { "type": "string", "description": "Custom weekly winner reward text (0..120 chars)." },
+        "currentWeekStartMillis": { "type": "integer", "description": "Epoch millis when the active week began." },
+        "currentWeekNumber": { "type": "integer", "description": "Incrementing week index >= 1." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "householdId",
+        "partnerAName",
+        "partnerBName",
+        "activePartnerId",
+        "themeMode",
+        "resetDayOfWeek",
+        "resetHour",
+        "resetMinute",
+        "weeklyReward",
+        "currentWeekStartMillis",
+        "currentWeekNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Chore": {
+      "title": "Chore",
+      "description": "A logged household chore scored by AI with effort points, category, duration, and reasoning.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "description": "Owning household ID." },
+        "userId": { "type": "string", "description": "Google Auth UID of the partner who logged the chore." },
+        "weekId": { "type": "string", "description": "Empty string for active week, or archived WeekSummary document ID." },
+        "partnerId": { "type": "string", "enum": ["A", "B"] },
+        "title": { "type": "string", "description": "Short chore title (1..100 chars)." },
+        "rawInput": { "type": "string", "description": "Original natural language phrase (0..400 chars)." },
+        "category": { "type": "string", "enum": ["CLEANING", "KITCHEN", "LAUNDRY", "PETS", "YARD", "MAINTENANCE", "ERRANDS"] },
+        "durationMinutes": { "type": "integer", "description": "Duration in minutes (1..480)." },
+        "effortScore": { "type": "integer", "description": "Effort points (1..100)." },
+        "aiReasoning": { "type": "string", "description": "One-sentence AI explanation (0..300 chars)." },
+        "completedAtMillis": { "type": "integer", "description": "Completion epoch milliseconds." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "householdId",
+        "userId",
+        "weekId",
+        "partnerId",
+        "title",
+        "rawInput",
+        "category",
+        "durationMinutes",
+        "effortScore",
+        "aiReasoning",
+        "completedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeekSummary": {
+      "title": "WeekSummary",
+      "description": "Archived weekly scoreboard snapshot with winner, reward, MVP chore, and category breakdown.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "description": "Owning household ID." },
+        "userId": { "type": "string", "description": "Google Auth UID that archived the week." },
+        "weekNumber": { "type": "integer", "description": "Week number >= 1." },
+        "startMillis": { "type": "integer", "description": "Week start epoch milliseconds." },
+        "endMillis": { "type": "integer", "description": "Week end epoch milliseconds." },
+        "partnerAName": { "type": "string", "description": "Snapshot name for partner A." },
+        "partnerBName": { "type": "string", "description": "Snapshot name for partner B." },
+        "partnerAScore": { "type": "integer", "description": "Final score for partner A." },
+        "partnerBScore": { "type": "integer", "description": "Final score for partner B." },
+        "winnerId": { "type": "string", "enum": ["A", "B", "TIE"] },
+        "rewardText": { "type": "string", "description": "Custom weekly reward text." },
+        "totalChores": { "type": "integer", "description": "Count of chores in the week." },
+        "totalMinutes": { "type": "integer", "description": "Total minutes spent in the week." },
+        "biggestChoreTitle": { "type": "string", "description": "Optional MVP chore title." },
+        "biggestChoreScore": { "type": "integer", "description": "MVP chore effort score (0..100)." },
+        "biggestChorePartnerId": { "type": "string", "description": "Optional partner ID of MVP chore." },
+        "biggestChoreCategory": { "type": "string", "description": "Optional category key of MVP chore." },
+        "biggestChoreDuration": { "type": "integer", "description": "MVP chore duration in minutes." },
+        "biggestChoreReasoning": { "type": "string", "description": "Optional AI reasoning for MVP chore." },
+        "categoryBreakdowns": { "type": "array", "description": "Bounded list (max 7) of per-category point maps." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "householdId",
+        "userId",
+        "weekNumber",
+        "startMillis",
+        "endMillis",
+        "partnerAName",
+        "partnerBName",
+        "partnerAScore",
+        "partnerBScore",
+        "winnerId",
+        "rewardText",
+        "totalChores",
+        "totalMinutes",
+        "biggestChoreScore",
+        "biggestChoreDuration",
+        "categoryBreakdowns",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private profile linking each Google account to its active household and default partner slot."
+    },
+    "/join_codes/{code}": {
+      "schema": { "$ref": "#/entities/JoinCode" },
+      "description": "Exact-lookup invite code records mapping 8-character code to householdId."
+    },
+    "/email_invites/{emailId}": {
+      "schema": { "$ref": "#/entities/EmailInvite" },
+      "description": "Exact-lookup Gmail invites accessible only by the sender or the verified invited Gmail."
+    },
+    "/households/{householdId}": {
+      "schema": { "$ref": "#/entities/Household" },
+      "description": "Shared household membership, invite email, and active join code."
+    },
+    "/households/{householdId}/settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Shared household settings document (document ID: preferences)."
+    },
+    "/households/{householdId}/chores/{choreId}": {
+      "schema": { "$ref": "#/entities/Chore" },
+      "description": "Shared household chore entries (active and archived)."
+    },
+    "/households/{householdId}/week_summaries/{weekId}": {
+      "schema": { "$ref": "#/entities/WeekSummary" },
+      "description": "Shared archived weekly leaderboard results and celebration snapshots."
+    }
+  }
+}
